@@ -52,5 +52,5 @@ pub use session::{ChildExit, CloseRisk, PathBase, Session};
 pub use settings::{Apply, Field, Section, Settings, Value};
 pub use source::{GridSource, RowSemantic, SourceCell, StaticGrid, row_flags, row_object};
 pub use term::{CursorShape, Notification, ProgressReport, ProgressState, Term};
-pub use theme::{THEMES, Theme, UPDATE_BADGE, default_theme};
+pub use theme::{THEMES, TabColour, Theme, UPDATE_BADGE, default_theme};
 pub use width::{char_width, is_combining};

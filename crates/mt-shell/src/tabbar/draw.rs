@@ -386,6 +386,8 @@ impl TabHeaderView {
             .draw_calls
             .set(self.ivars().draw_calls.get().saturating_add(1));
         let palette = self.ivars().palette.borrow();
+        let tints = self.ivars().tab_tints.borrow();
+        let tab_colours = self.ivars().tab_colours.borrow();
         let layout = self.ivars().layout.borrow();
         let tab_inputs = self.ivars().tab_inputs.borrow();
         let mut title_runs = self.ivars().title_runs.borrow_mut();
@@ -462,17 +464,25 @@ impl TabHeaderView {
             let selection_alpha = self.selection_alpha(index);
             let tab_hover_alpha = tab_hover_fades.get(index).map_or(0.0, |fade| fade.value);
             let cross_alpha = cross_fades.get(index).map_or(0.0, |fade| fade.value);
+            // A coloured tab swaps in its preset's four precomputed steps; the hover and
+            // selection blending below is unchanged, so both kinds of tab animate alike.
+            let [rest, hover, selected_step, selected_hover] =
+                match tab_colours.get(index).copied().flatten() {
+                    Some(colour) => tints.steps(colour).each_ref(),
+                    None => [
+                        &palette.tab_rest,
+                        &palette.tab_hover,
+                        &palette.tab_selected,
+                        &palette.tab_selected_hover,
+                    ],
+                };
             let fill = if selection_alpha >= 1.0 && tab_hover_alpha <= 0.0 {
-                palette.tab_selected.clone()
+                selected_step.clone()
             } else if selection_alpha <= 0.0 && tab_hover_alpha <= 0.0 {
-                palette.tab_rest.clone()
+                rest.clone()
             } else {
-                let base = Palette::mix(&palette.tab_rest, &palette.tab_hover, tab_hover_alpha);
-                let selected = Palette::mix(
-                    &palette.tab_selected,
-                    &palette.tab_selected_hover,
-                    tab_hover_alpha,
-                );
+                let base = Palette::mix(rest, hover, tab_hover_alpha);
+                let selected = Palette::mix(selected_step, selected_hover, tab_hover_alpha);
                 Palette::mix(&base, &selected, selection_alpha)
             };
             if tab_opacity >= 1.0 {
@@ -593,7 +603,10 @@ impl TabHeaderView {
             && let Some(ghost) = self.internal_drag_ghost_rect(&layout, drag.source)
             && NSIntersectsRect(ghost, dirty)
         {
-            self.ivars().drag_ghost_fill.borrow().setFill();
+            match tab_colours.get(drag.source).copied().flatten() {
+                Some(colour) => tints.ghost(colour).setFill(),
+                None => self.ivars().drag_ghost_fill.borrow().setFill(),
+            }
             fill_tab_shape(&context, ghost, TAB_RADIUS * zoom);
             let status = tab_activities.get(drag.source).copied();
             let progress_rect = tab_progress_rect(ghost, zoom);

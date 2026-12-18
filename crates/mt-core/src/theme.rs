@@ -1290,6 +1290,10 @@ impl Theme {
 #[path = "theme/tab_tiers.rs"]
 mod tab_tiers;
 
+#[path = "theme/tab_tint.rs"]
+mod tab_tint;
+pub use tab_tint::TabColour;
+
 #[cfg(test)]
 #[path = "theme/tests.rs"]
 mod tests;

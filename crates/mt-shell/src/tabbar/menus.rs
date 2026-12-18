@@ -17,6 +17,7 @@ impl TabHeaderView {
             sel!(renameContextTab:),
             id,
         );
+        self.add_tab_colour_submenu(&menu, mtm, id);
         self.add_tab_menu_item(&menu, mtm, COPY_TAB_LINK, sel!(copyContextTabLink:), id);
         self.add_move_tab_submenu(&menu, mtm, id);
         self.add_tab_menu_item(

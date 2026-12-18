@@ -1,5 +1,7 @@
 ## What's new
 
+- Added tab colors: right-click a tab and choose Tab Color to tint it with one of seven theme-matched colors. The color follows theme changes, moves with the tab between windows, and is restored with the window.
+
 ## Changed
 
 ## Fixed

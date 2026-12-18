@@ -38,6 +38,8 @@ mod closing;
 mod handoff;
 #[path = "window_background/probes.rs"]
 mod probes;
+#[path = "window_background/tab_colour.rs"]
+mod tab_colour;
 #[path = "window_background/tabs.rs"]
 mod tabs;
 #[path = "window_background/transfer.rs"]
@@ -46,6 +48,7 @@ mod transfer;
 pub use closing::*;
 use handoff::{SelectionHandoff, TabHandoffTransaction};
 pub use probes::*;
+pub(crate) use tab_colour::*;
 pub use tabs::*;
 pub(crate) use transfer::*;
 

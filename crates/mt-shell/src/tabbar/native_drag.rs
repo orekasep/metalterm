@@ -354,7 +354,14 @@ impl TabHeaderView {
         NSBezierPath::fillRect(geometry.body);
         Palette::wash(&palette.bg_up, 0.98).setFill();
         NSBezierPath::fillRect(geometry.header);
-        Palette::wash(&palette.tab_selected, 0.98).setFill();
+        let colour = self
+            .ivars()
+            .tab_colours
+            .borrow()
+            .get(source_index)
+            .copied()
+            .flatten();
+        drag_card_fill(&self.ivars().theme.get(), colour).setFill();
         fill_tab_shape(&context, geometry.caption, TAB_RADIUS * zoom);
         let status = self
             .ivars()

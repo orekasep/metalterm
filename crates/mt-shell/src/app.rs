@@ -1899,6 +1899,7 @@ fn restore_terminal_window(identifier: &NSString, coder: &NSCoder) -> Option<Res
             root: built.root,
             title: tab.title.clone(),
             rename: tab.rename.clone(),
+            colour: tab.colour,
             focus: Some(focus),
         });
     }

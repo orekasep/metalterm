@@ -40,6 +40,7 @@ pub(crate) struct RestoredTabInstall {
     pub(crate) root: Retained<NSView>,
     pub(crate) title: String,
     pub(crate) rename: Option<String>,
+    pub(crate) colour: Option<mt_core::TabColour>,
     pub(crate) focus: Option<Retained<NSView>>,
 }
 
@@ -61,6 +62,7 @@ pub(crate) fn install_restored_tabs(
             pane_root: tab.root,
             title: tab.title,
             rename: tab.rename,
+            colour: tab.colour,
             focus: tab.focus,
         })
         .collect();

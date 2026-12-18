@@ -31,6 +31,12 @@ impl HeaderSurface {
         }
     }
 
+    /// One opaque step as a wash over the strip at this surface's opacity: the same
+    /// conversion `palette` applies to the neutral steps, reused for tinted ones.
+    pub(super) fn wash_over(self, bg_up: &NSColor, target: &NSColor) -> Retained<NSColor> {
+        surface_wash(bg_up, target, self.opacity)
+    }
+
     pub(super) fn palette(self, theme: &Theme) -> Palette {
         let mut palette = Palette::for_theme(theme);
         palette.tab_rest = surface_wash(&palette.bg_up, &palette.tab_rest, self.opacity);
@@ -49,10 +55,13 @@ impl HeaderSurface {
 /// compositor effect. This colour is cached on palette changes, so dragging keeps the
 /// existing allocation-free paint path.
 pub(super) fn drag_ghost_fill(palette: &Palette) -> Retained<NSColor> {
-    let alpha = palette.tab_selected.alphaComponent();
-    palette
-        .tab_selected
-        .colorWithAlphaComponent(alpha + (1.0 - alpha) * 0.12)
+    ghost_fill(&palette.tab_selected)
+}
+
+/// The same lift for any selected step, so a coloured tab's ghost keeps its colour.
+pub(super) fn ghost_fill(selected: &NSColor) -> Retained<NSColor> {
+    let alpha = selected.alphaComponent();
+    selected.colorWithAlphaComponent(alpha + (1.0 - alpha) * 0.12)
 }
 
 fn surface_opacity(raw: f64, transparent_bars: bool, reduce_transparency: bool) -> f64 {

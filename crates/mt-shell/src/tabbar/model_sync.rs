@@ -108,6 +108,8 @@ impl TabHeaderView {
                 &mut self.ivars().tab_activities.borrow_mut(),
                 &mut self.ivars().changed_activity_indices.borrow_mut(),
             );
+            let colours_changed =
+                controller.sync_colours(&mut self.ivars().tab_colours.borrow_mut());
             let selected = controller.selected_index();
             let selected_id = controller.selected_id();
             let initialized = self.ivars().model_generation.get() != u64::MAX;
@@ -134,6 +136,11 @@ impl TabHeaderView {
             }
             if activities_changed {
                 self.sync_changed_accessibility_activities();
+            }
+            if colours_changed && !selection_changed && initialized {
+                // Colour is carried in each tab's help text. A colour edge is rare (a menu
+                // choice), so republishing all help is simpler than tracking indices.
+                self.sync_accessibility_controls();
             }
             if selection_changed
                 && let Some(selected) = selected
@@ -162,7 +169,12 @@ impl TabHeaderView {
             if selection_changed || !initialized {
                 self.sync_accessibility_controls();
             }
-            if activities_changed && !labels_changed && !selection_changed && initialized {
+            if activities_changed
+                && !labels_changed
+                && !colours_changed
+                && !selection_changed
+                && initialized
+            {
                 // Percentage reports can arrive many times per second. Repaint only the
                 // tabs whose scalar progress changed, not the whole native header.
                 self.invalidate_changed_status_indicators();
@@ -276,6 +288,7 @@ impl TabHeaderView {
             &mut self.ivars().tab_activities.borrow_mut(),
             &mut self.ivars().changed_activity_indices.borrow_mut(),
         );
+        let _ = controller.sync_colours(&mut self.ivars().tab_colours.borrow_mut());
         self.remap_tab_inputs(&old_ids, &new_ids);
         *self.ivars().tab_ids.borrow_mut() = new_ids;
         self.ivars().selected.set(selected);
