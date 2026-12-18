@@ -100,6 +100,21 @@ mod suite {
         bytes[y * row + x * samples + 3]
     }
 
+    fn rgba_at_view(rep: &NSBitmapImageRep, view: &NSView, point: NSPoint) -> [u8; 4] {
+        let bounds = view.bounds();
+        let width = usize::try_from(rep.pixelsWide()).expect("width");
+        let height = usize::try_from(rep.pixelsHigh()).expect("height");
+        let row = usize::try_from(rep.bytesPerRow()).expect("row");
+        let samples = usize::try_from(rep.samplesPerPixel()).expect("samples");
+        let x = ((point.x - bounds.origin.x) * width as f64 / bounds.size.width).floor() as usize;
+        let y = ((point.y - bounds.origin.y) * height as f64 / bounds.size.height).floor() as usize;
+        assert!(x < width && y < height && samples >= 4);
+        let bytes =
+            unsafe { std::slice::from_raw_parts(rep.bitmapData().cast_const(), row * height) };
+        let at = y * row + x * samples;
+        [bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]
+    }
+
     fn alpha_at_view(rep: &NSBitmapImageRep, view: &NSView, point: NSPoint) -> u8 {
         let bounds = view.bounds();
         let width = rep.pixelsWide() as f64;
@@ -223,6 +238,69 @@ mod suite {
             .set(mt_core::Field::WindowOpacity, &original_opacity);
         tabs::sync(&window);
         println!("ok   header bitmap preserves clear background and responds to opacity");
+        window.close();
+    }
+
+    fn tab_colour_tints_the_capsule_and_travels_with_the_tab(
+        mtm: MainThreadMarker,
+        context: &Rc<GpuContext>,
+    ) {
+        use mt_core::TabColour;
+
+        let (window, _first) = fixture(mtm, context);
+        let _second = append(mtm, context, &window, "second");
+        let snapshot = tabs::visual_motion_snapshot_for_probe(&window).expect("header");
+        let resting = *snapshot.tabs.first().expect("resting tab");
+        let centre = NSPoint::new(
+            (resting.0 + resting.2 / 2) as f64 / 1_000.0,
+            (resting.1 + 5_000) as f64 / 1_000.0,
+        );
+        let header = tabs::tab_header_view_for_probe(&window).expect("header");
+        let plain = rgba_at_view(&header_bitmap(&window), &header, centre);
+
+        assert!(tabs::set_tab_colour_for_probe(
+            &window,
+            0,
+            Some(TabColour::Red)
+        ));
+        assert_eq!(
+            tabs::tab_header_snapshot(&window).colours,
+            vec![Some(TabColour::Red), None]
+        );
+        let red = rgba_at_view(&header_bitmap(&window), &header, centre);
+        assert_ne!(red, plain, "a coloured resting tab must paint differently");
+        assert!(
+            red[3] > 0 && red[3] < u8::MAX,
+            "a coloured capsule must stay a translucent wash over the substrate"
+        );
+        assert!(
+            !tabs::set_tab_colour_for_probe(&window, 0, Some(TabColour::Red)),
+            "repeating the current colour must be a no-op"
+        );
+
+        assert!(tabs::set_tab_colour_for_probe(&window, 0, None));
+        let cleared = rgba_at_view(&header_bitmap(&window), &header, centre);
+        assert_eq!(
+            cleared, plain,
+            "clearing must restore the exact neutral capsule"
+        );
+
+        // The record itself moves between windows, so its colour must arrive with it.
+        assert!(tabs::set_tab_colour_for_probe(
+            &window,
+            1,
+            Some(TabColour::Blue)
+        ));
+        let (destination, _destination_first) = fixture(mtm, context);
+        assert!(tabs::transfer_tab_id_for_probe(&window, 1, &destination, 1));
+        pump(0.05);
+        assert_eq!(
+            tabs::tab_header_snapshot(&destination).colours,
+            vec![None, Some(TabColour::Blue)]
+        );
+        assert_eq!(tabs::tab_header_snapshot(&window).colours, vec![None]);
+        println!("ok   tab colour tints the capsule, clears exactly and survives a move");
+        destination.close();
         window.close();
     }
 
@@ -1082,6 +1160,7 @@ mod suite {
         app.setActivationPolicy(NSApplicationActivationPolicy::Prohibited);
         let context = GpuContext::new(DRAWABLE_FORMAT).expect("Metal device");
         header_bitmap_keeps_the_background_clear(mtm, &context);
+        tab_colour_tints_the_capsule_and_travels_with_the_tab(mtm, &context);
         native_drag_ghost_has_visible_lifted_top_center(mtm, &context);
         marker_geometry_and_display_link(mtm, &context);
         compact_external_preview_owns_status_layer_lifecycle(mtm, &context);

@@ -40,7 +40,7 @@ use mt_gpu::tab_layout::{
     TabGeometry, TabHit, TabInput, TabLayout,
 };
 
-use crate::settings_ui::palette::{Palette, fonts};
+use crate::settings_ui::palette::{Palette, fonts, swatch_colour};
 use crate::settings_ui::{draw_text_unmeasured, text_width};
 use crate::tab_controller::TabController;
 use crate::tab_model::TabId;
@@ -50,6 +50,8 @@ use crate::view::{guard, guard_with};
 mod accessibility;
 #[path = "tabbar/animation.rs"]
 mod animation;
+#[path = "tabbar/colour.rs"]
+mod colour;
 #[path = "tabbar/draw.rs"]
 mod draw;
 #[path = "tabbar/menus.rs"]
@@ -71,6 +73,7 @@ mod surface;
 
 use accessibility::*;
 use animation::*;
+use colour::*;
 use draw::*;
 use model_sync::*;
 #[cfg(test)]
@@ -108,6 +111,7 @@ const OVERVIEW_SYMBOL_SIZE: f64 = 14.0;
 const CLOSE_TAB: &str = "Close Tab";
 const CLOSE_OTHER_TABS: &str = "Close Other Tabs";
 const COPY_TAB_LINK: &str = "Copy Tab Link";
+const TAB_COLOR: &str = "Tab Color";
 const MOVE_TAB_TO_NEW_WINDOW: &str = "Move Tab to New Window";
 const TAB_HOVER_FADE: Duration = Duration::from_millis(200);
 const CONTROL_HOVER_FADE: Duration = Duration::from_millis(120);
@@ -250,8 +254,10 @@ pub struct Ivars {
     theme: Cell<Theme>,
     surface: Cell<HeaderSurface>,
     palette: RefCell<Palette>,
+    tab_tints: RefCell<TabTints>,
     layout: RefCell<TabLayout>,
     labels: RefCell<Vec<String>>,
+    tab_colours: RefCell<Vec<Option<mt_core::TabColour>>>,
     tab_inputs: RefCell<Vec<TabInput>>,
     tab_input_scratch: RefCell<Vec<TabInput>>,
     title_runs: RefCell<Vec<Option<TabTitleRun>>>,
@@ -444,6 +450,7 @@ pub(crate) struct HeaderSnapshot {
     pub palette_fg: u32,
     pub palette_accent: u32,
     pub labels: Vec<String>,
+    pub colours: Vec<Option<mt_core::TabColour>>,
     pub selected: Option<usize>,
     pub motion_active: bool,
     pub moving_tabs: usize,
@@ -721,6 +728,11 @@ define_class!(
             });
         }
 
+        #[unsafe(method(setContextTabColour:))]
+        fn set_context_tab_colour(&self, sender: &NSMenuItem) {
+            guard("setContextTabColour:", || self.apply_context_tab_colour(sender));
+        }
+
         #[unsafe(method(copyContextTabLink:))]
         fn copy_context_tab_link(&self, sender: &NSMenuItem) {
             guard("copyContextTabLink:", || {
@@ -854,8 +866,10 @@ impl TabHeaderView {
             theme: Cell::new(*theme),
             surface: Cell::new(surface),
             palette: RefCell::new(palette),
+            tab_tints: RefCell::new(TabTints::new(theme, surface)),
             layout: RefCell::new(TabLayout::new()),
             labels: RefCell::new(Vec::new()),
+            tab_colours: RefCell::new(Vec::new()),
             tab_inputs: RefCell::new(Vec::new()),
             tab_input_scratch: RefCell::new(Vec::new()),
             title_runs: RefCell::new(Vec::new()),
@@ -989,6 +1003,7 @@ impl TabHeaderView {
             let palette = surface.palette(theme);
             *self.ivars().drag_ghost_fill.borrow_mut() = drag_ghost_fill(&palette);
             *self.ivars().palette.borrow_mut() = palette;
+            *self.ivars().tab_tints.borrow_mut() = TabTints::new(theme, surface);
             self.ivars()
                 .status_style_revision
                 .set(self.ivars().status_style_revision.get().wrapping_add(1));
@@ -1079,6 +1094,7 @@ impl TabHeaderView {
             palette_fg: packed_srgb(&palette.fg),
             palette_accent: packed_srgb(&palette.accent),
             labels: ivars.labels.borrow().clone(),
+            colours: ivars.tab_colours.borrow().clone(),
             selected: ivars.selected.get(),
             motion_active: self.structure_animation_active(),
             moving_tabs: ivars

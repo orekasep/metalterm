@@ -31,6 +31,18 @@ pub fn toggle_single_tab_visibility_for_probe(window: &NSWindow) -> bool {
     toggle_single_tab_visibility(window)
 }
 
+/// Assigns a tab colour by visible index through the same window transaction the context
+/// menu uses, so integration suites cover the real header/restoration edges.
+#[cfg(debug_assertions)]
+#[doc(hidden)]
+pub fn set_tab_colour_for_probe(
+    window: &NSWindow,
+    index: usize,
+    colour: Option<mt_core::TabColour>,
+) -> bool {
+    tab_id_at(window, index).is_some_and(|id| set_tab_colour(window, id, colour))
+}
+
 #[cfg(debug_assertions)]
 #[doc(hidden)]
 pub fn reorder_tab_for_probe(window: &NSWindow, source: usize, insertion: usize) -> bool {
@@ -320,6 +332,7 @@ pub struct TabHeaderSnapshot {
     pub palette_accent: Option<u32>,
     pub count: usize,
     pub labels: Vec<String>,
+    pub colours: Vec<Option<mt_core::TabColour>>,
     pub selected: Option<usize>,
     pub native_bar_visible: bool,
     pub automatic_window_drag: bool,
@@ -362,6 +375,9 @@ pub fn tab_header_snapshot(window: &NSWindow) -> TabHeaderSnapshot {
         labels: snapshot
             .as_ref()
             .map_or_else(Vec::new, |snapshot| snapshot.labels.clone()),
+        colours: snapshot
+            .as_ref()
+            .map_or_else(Vec::new, |snapshot| snapshot.colours.clone()),
         selected: snapshot.as_ref().and_then(|snapshot| snapshot.selected),
         native_bar_visible: crate::tabbar::native_strip_visible(window),
         automatic_window_drag: header

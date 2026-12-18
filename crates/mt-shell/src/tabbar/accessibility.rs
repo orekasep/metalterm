@@ -107,14 +107,15 @@ impl TabHeaderView {
         let changed = self.ivars().changed_activity_indices.borrow();
         let buttons = self.ivars().accessibility_buttons.borrow();
         let count = self.ivars().labels.borrow().len();
+        let colours = self.ivars().tab_colours.borrow();
         for index in changed.iter().copied() {
             let (Some(status), Some(button)) = (activities.get(index), buttons.get(index)) else {
                 continue;
             };
-            button.setAccessibilityHelp(Some(&NSString::from_str(&tab_accessibility_help(
-                index,
-                count,
-                status.activity,
+            let colour = colours.get(index).copied().flatten();
+            button.setAccessibilityHelp(Some(&NSString::from_str(&help_with_colour(
+                tab_accessibility_help(index, count, status.activity),
+                colour,
             ))));
         }
     }
@@ -154,6 +155,7 @@ impl TabHeaderView {
     pub(super) fn sync_accessibility_controls(&self) {
         let labels = self.ivars().labels.borrow();
         let activities = self.ivars().tab_activities.borrow();
+        let colours = self.ivars().tab_colours.borrow();
         let selected = self.ivars().selected.get();
         let tabs_visible = HeaderVisibilityPolicy::new(
             labels.len(),
@@ -223,10 +225,9 @@ impl TabHeaderView {
             let activity = activities
                 .get(index)
                 .map_or(mt_gpu::TabActivity::Idle, |status| status.activity);
-            button.setAccessibilityHelp(Some(&NSString::from_str(&tab_accessibility_help(
-                index,
-                labels.len(),
-                activity,
+            button.setAccessibilityHelp(Some(&NSString::from_str(&help_with_colour(
+                tab_accessibility_help(index, labels.len(), activity),
+                colours.get(index).copied().flatten(),
             ))));
             if structure_changed {
                 button.setEnabled(true);

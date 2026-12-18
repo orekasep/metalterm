@@ -11,6 +11,9 @@ use objc2_foundation::{MainThreadMarker, NSPoint, NSRect};
 use crate::tab_model::{TabId, TabOrder};
 use crate::view::guard;
 
+#[path = "tab_controller/colour.rs"]
+mod colour;
+
 const FALLBACK_TAB_TITLE: &str = "Terminal";
 pub(crate) const TAB_SUCCESS_LIFETIME: Duration = Duration::from_millis(1_200);
 
@@ -100,6 +103,7 @@ pub(crate) struct TabRecord {
     pub(crate) root: Retained<TabRootView>,
     pub(crate) title: String,
     pub(crate) rename: Option<String>,
+    pub(crate) colour: Option<mt_core::TabColour>,
     /// Last terminal pane that owned keyboard focus in this tab. Keeping the responder
     /// identity avoids sending users back to the first split whenever they switch tabs.
     pub(crate) focus: Option<Retained<NSView>>,
@@ -141,6 +145,7 @@ pub(crate) struct RestoredTabRecord {
     pub(crate) pane_root: Retained<NSView>,
     pub(crate) title: String,
     pub(crate) rename: Option<String>,
+    pub(crate) colour: Option<mt_core::TabColour>,
     pub(crate) focus: Option<Retained<NSView>>,
 }
 
@@ -148,6 +153,7 @@ pub(crate) struct TabStateSnapshot {
     pub(crate) pane_root: Retained<NSView>,
     pub(crate) title: String,
     pub(crate) rename: Option<String>,
+    pub(crate) colour: Option<mt_core::TabColour>,
     pub(crate) selected: bool,
     pub(crate) focus: Option<Retained<NSView>>,
 }
@@ -245,6 +251,7 @@ impl TabController {
                 root,
                 title,
                 rename: None,
+                colour: None,
                 focus: Some(pane_root.retain()),
                 activity: TabRecord::idle_activity(),
                 primary_activity: None,
@@ -267,6 +274,7 @@ impl TabController {
                 root,
                 title: String::new(),
                 rename: None,
+                colour: None,
                 focus: None,
                 activity: TabRecord::idle_activity(),
                 primary_activity: None,
@@ -317,6 +325,7 @@ impl TabController {
                 root: TabRootView::new(mtm, id, frame, &tab.pane_root),
                 title: tab.title,
                 rename: tab.rename,
+                colour: tab.colour,
                 focus: tab.focus,
                 activity: TabRecord::idle_activity(),
                 primary_activity: None,
@@ -408,6 +417,7 @@ impl TabController {
                         .rename
                         .as_deref()
                         .and_then(crate::window_restore::restorable_title_owned),
+                    colour: record.colour,
                     selected: selected == Some(record.id),
                     focus: record.focus.clone(),
                 })
@@ -522,6 +532,7 @@ impl TabController {
             root: root.clone(),
             title,
             rename: None,
+            colour: None,
             focus: Some(pane_root.retain()),
             activity: TabRecord::idle_activity(),
             primary_activity: None,

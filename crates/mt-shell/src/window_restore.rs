@@ -20,7 +20,10 @@ const STATE_KEY: &str = "MTTerminalWindowState";
 const MAGIC: &[u8; 4] = b"MTRS";
 const LEGACY_VERSION: u8 = 1;
 const VERSION: u8 = 2;
-const TABS_VERSION: u8 = 3;
+/// Tab archives before per-tab colour: identical except for the colour byte that follows
+/// each rename. Still decoded so an upgrade restores every window it saved.
+const COLOURLESS_TABS_VERSION: u8 = 3;
+const TABS_VERSION: u8 = 4;
 const MAX_STATE_BYTES: usize = 768 * 1024;
 const MAX_SURFACE_BYTES: usize = 192 * 1024;
 pub(crate) const MAX_PANES: usize = 64;
@@ -40,6 +43,7 @@ pub(crate) struct WindowState {
 pub(crate) struct TabState {
     pub(crate) title: String,
     pub(crate) rename: Option<String>,
+    pub(crate) colour: Option<mt_core::TabColour>,
     pub(crate) root: LayoutNode,
 }
 
@@ -151,6 +155,7 @@ impl WindowArchive {
             tabs: vec![TabState {
                 title: String::new(),
                 rename: None,
+                colour: None,
                 root: WindowState::single().root,
             }],
             selected: 0,
@@ -166,7 +171,7 @@ impl WindowArchive {
         for tab in &self.tabs {
             let title = restorable_title(&tab.title).unwrap_or("");
             let rename = tab.rename.as_deref().and_then(restorable_title);
-            let mut metadata = Vec::with_capacity(title.len() + rename.map_or(0, str::len) + 5);
+            let mut metadata = Vec::with_capacity(title.len() + rename.map_or(0, str::len) + 6);
             // Titles are presentation metadata, never a reason to discard the terminal
             // tree. OSC titles are externally supplied and a very long title (or an
             // embedded NUL) must degrade to the normal empty/folder label while the
@@ -179,6 +184,7 @@ impl WindowArchive {
                 }
                 None => metadata.push(0),
             }
+            metadata.push(tab.colour.map_or(0, mt_core::TabColour::to_byte));
             let state = WindowState {
                 root: tab.root.clone(),
             };
@@ -242,12 +248,13 @@ impl WindowArchive {
                     tabs: vec![TabState {
                         title: String::new(),
                         rename: None,
+                        colour: None,
                         root: state.root,
                     }],
                     selected: 0,
                 })
             }
-            TABS_VERSION => {
+            version @ (COLOURLESS_TABS_VERSION | TABS_VERSION) => {
                 let mut reader = Reader::new(&bytes[5..]);
                 let count = usize::from(reader.u16()?);
                 let selected = usize::from(reader.u16()?);
@@ -267,6 +274,14 @@ impl WindowArchive {
                         1 => decode_restorable_title(&mut reader)?,
                         _ => return None,
                     };
+                    // Colour is presentation metadata like the titles above: a value from
+                    // a newer build (an eighth preset) degrades to an uncoloured tab rather
+                    // than discarding the sessions and splits stored after it.
+                    let colour = if version == TABS_VERSION {
+                        mt_core::TabColour::from_byte(reader.u8()?)
+                    } else {
+                        None
+                    };
                     let len = usize::try_from(reader.u32()?).ok()?;
                     let state = WindowState::decode(reader.take(len)?)?;
                     total_panes = total_panes.checked_add(count_panes(&state.root)?)?;
@@ -276,6 +291,7 @@ impl WindowArchive {
                     tabs.push(TabState {
                         title,
                         rename,
+                        colour,
                         root: state.root,
                     });
                 }
@@ -621,6 +637,7 @@ fn capture_window(window: &NSWindow) -> Option<WindowArchive> {
         tabs.push(Some(TabState {
             title: tab.title,
             rename: tab.rename,
+            colour: tab.colour,
             root,
         }));
     }
@@ -915,9 +932,9 @@ fn live_layout_stats(
 #[cfg(test)]
 mod tests {
     use super::{
-        LEGACY_VERSION, LayoutNode, MAGIC, MAX_CWD_BYTES, MAX_DEPTH, MAX_PANES, MAX_RATIO,
-        MAX_STATE_BYTES, MAX_SURFACE_BYTES, MIN_RATIO, TABS_VERSION, TabState, VERSION,
-        WindowArchive, WindowState, within_add_capacity, within_split_capacity,
+        COLOURLESS_TABS_VERSION, LEGACY_VERSION, LayoutNode, MAGIC, MAX_CWD_BYTES, MAX_DEPTH,
+        MAX_PANES, MAX_RATIO, MAX_STATE_BYTES, MAX_SURFACE_BYTES, MIN_RATIO, TABS_VERSION,
+        TabState, VERSION, WindowArchive, WindowState, within_add_capacity, within_split_capacity,
         within_tab_capacity,
     };
     use mt_core::{RestorationSurface, StaticGrid};
@@ -1219,6 +1236,7 @@ mod tests {
                 tabs: vec![TabState {
                     title: title.clone(),
                     rename: Some(title),
+                    colour: None,
                     root: pane(Some("/tmp/keep-me"), true, false),
                 }],
                 selected: 0,
@@ -1238,6 +1256,68 @@ mod tests {
         }
     }
 
+    /// Encodes one tab titled `colour-title` and returns the archive with the offset of
+    /// its colour byte: title length (u16) and bytes, then the rename tag (0), then colour.
+    fn coloured_archive(colour: Option<mt_core::TabColour>) -> (Vec<u8>, usize) {
+        let archive = WindowArchive {
+            tabs: vec![TabState {
+                title: "colour-title".into(),
+                rename: None,
+                colour,
+                root: pane(Some("/tmp/keep-colour"), true, false),
+            }],
+            selected: 0,
+        };
+        let bytes = archive.encode().expect("coloured archive");
+        let title_at = bytes
+            .windows(b"colour-title".len())
+            .position(|window| window == b"colour-title")
+            .expect("title bytes");
+        (bytes, title_at + b"colour-title".len() + 1)
+    }
+
+    #[test]
+    fn tab_colours_round_trip_for_every_preset_and_none() {
+        let presets = mt_core::TabColour::ALL.into_iter().map(Some);
+        for colour in presets.chain([None]) {
+            let (bytes, colour_at) = coloured_archive(colour);
+            assert_eq!(bytes[4], TABS_VERSION);
+            assert_eq!(
+                bytes[colour_at],
+                colour.map_or(0, mt_core::TabColour::to_byte)
+            );
+            let decoded = WindowArchive::decode(&bytes).expect("decodes");
+            assert_eq!(decoded.tabs[0].colour, colour);
+        }
+    }
+
+    #[test]
+    fn colourless_v3_archives_still_restore_every_tab() {
+        let (mut bytes, colour_at) = coloured_archive(None);
+        bytes.remove(colour_at);
+        bytes[4] = COLOURLESS_TABS_VERSION;
+        let decoded = WindowArchive::decode(&bytes).expect("v3 archive still decodes");
+        assert_eq!(decoded.tabs[0].title, "colour-title");
+        assert_eq!(decoded.tabs[0].colour, None);
+        assert_eq!(
+            decoded.tabs[0].root,
+            pane(Some("/tmp/keep-colour"), true, false)
+        );
+    }
+
+    #[test]
+    fn unknown_colour_bytes_degrade_without_discarding_the_tab() {
+        let (mut bytes, colour_at) = coloured_archive(Some(mt_core::TabColour::Green));
+        bytes[colour_at] = 0xee;
+        let decoded = WindowArchive::decode(&bytes).expect("layout survives bad colour");
+        assert_eq!(decoded.tabs[0].colour, None);
+        assert_eq!(decoded.tabs[0].title, "colour-title");
+        assert_eq!(
+            decoded.tabs[0].root,
+            pane(Some("/tmp/keep-colour"), true, false)
+        );
+    }
+
     #[test]
     fn title_copy_boundary_rejects_untrusted_metadata_before_allocation() {
         let exact = "x".repeat(super::MAX_TITLE_BYTES);
@@ -1254,6 +1334,7 @@ mod tests {
             tabs: vec![TabState {
                 title: "shell-title".into(),
                 rename: Some("pinned-rename".into()),
+                colour: None,
                 root: pane(Some("/tmp/keep-structure"), true, false),
             }],
             selected: 0,
@@ -1350,11 +1431,13 @@ mod tests {
                 TabState {
                     title: "/tmp/one".into(),
                     rename: Some("build".into()),
+                    colour: None,
                     root: pane(Some("/tmp/one"), true, false),
                 },
                 TabState {
                     title: "/tmp/two".into(),
                     rename: None,
+                    colour: None,
                     root: LayoutNode::Split {
                         vertical: true,
                         ratio: 0.42,
@@ -1403,6 +1486,7 @@ mod tests {
                 tabs: vec![TabState {
                     title: String::new(),
                     rename: None,
+                    colour: None,
                     root: pane(None, true, false),
                 }],
                 selected: 1,
@@ -1414,6 +1498,7 @@ mod tests {
             .map(|_| TabState {
                 title: String::new(),
                 rename: None,
+                colour: None,
                 root: pane(None, true, false),
             })
             .collect();
